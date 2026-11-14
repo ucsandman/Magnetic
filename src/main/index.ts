@@ -3,6 +3,7 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { registerIpc } from './ipc'
+import { reportImportErrors } from '../shared/import-feedback'
 import { buildAppMenu, watchEditState } from './menu'
 import { registerExportIpc } from './export/encoder'
 import { registerSmartExportIpc } from './export/smart-render'
@@ -169,7 +170,15 @@ app.whenReady().then(async () => {
   })
   // Flush any debounced library/project writes before the process exits.
   app.on('before-quit', () => getStore().saveNow())
-  buildAppMenu({ onImportMedia: () => void importViaDialog() })
+  buildAppMenu({
+    onImportMedia: () =>
+      void reportImportErrors(importViaDialog, (errors) => {
+        dialog.showErrorBox(
+          'Media import failed',
+          errors.map(({ file, reason }) => file + ': ' + reason).join('\n')
+        )
+      })
+  })
   watchEditState()
   registerExportIpc()
   registerSmartExportIpc()

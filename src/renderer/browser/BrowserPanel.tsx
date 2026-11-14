@@ -10,6 +10,7 @@ import {
 } from 'react'
 import type { AssetView, ImportError, Rating } from '../../shared/types'
 import { formatDurationFlicks } from '../../shared/timecode'
+import { reportImportErrors } from '../../shared/import-feedback'
 import { registerShortcut } from '../shortcuts'
 import { ContextMenu, type ContextMenuState } from '../context-menu'
 import { useLibrary } from '../state/LibraryContext'
@@ -184,15 +185,16 @@ export function BrowserPanel(): ReactNode {
 
   const onDrop = async (event: DragEvent): Promise<void> => {
     event.preventDefault()
-    const paths = Array.from(event.dataTransfer.files).map((file) => window.api.pathForFile(file))
-    if (paths.length === 0) return
-    const result = await window.api.importPaths(paths)
-    if (result.errors.length > 0) setImportErrors(result.errors)
+    const files = Array.from(event.dataTransfer.files)
+    if (files.length === 0) return
+    await reportImportErrors(
+      () => window.api.importPaths(files.map((file) => window.api.pathForFile(file))),
+      setImportErrors
+    )
   }
 
   const onImportClick = async (): Promise<void> => {
-    const result = await window.api.importDialog()
-    if (result.errors.length > 0) setImportErrors(result.errors)
+    await reportImportErrors(() => window.api.importDialog(), setImportErrors)
   }
 
   // Ctrl+Shift+T toggles the timeline-transcript tab
