@@ -1,84 +1,40 @@
 name: Windows build
 
-# A check on a side branch, not for merging. Started by hand. It builds no installer and publishes nothing.
-# 1. Does the published 0.2.1 transcribe on a Windows that has no Visual C++ runtime?
-# 2. Is the runtime the only thing missing?
-# 3. Does whisper.cpp built with an open source compiler work there without it?
+# A one-time step on a side branch, not for merging. Started by hand for version 0.2.2.
+# It copies the checked installer from a build of main to a release draft. It never publishes the draft.
 on:
   workflow_dispatch:
+    inputs:
+      run: { description: 'Windows build run on main', required: true }
+      commit: { description: 'The commit that run built', required: true }
+      release: { description: 'Id of the release draft', required: true }
 
 permissions:
-  contents: read
+  actions: read
+  contents: write
 
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      matrix:
-        v: [gomp, switch, sleep]
-    runs-on: windows-latest
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: pwsh
+  attach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN: ${{ inputs.run }}
+      COMMIT: ${{ inputs.commit }}
+      RELEASE: ${{ inputs.release }}
     steps:
-      - name: Get the published installer
+      - name: Attach the installer to the draft
         run: |
-          New-Item -ItemType Directory C:\t\published, C:\t\withruntime, C:\t\own | Out-Null
-          curl.exe -fsSL -o C:\t\setup.exe https://github.com/ucsandman/Magnetic/releases/download/v0.2.1/magnetic-0.2.1-setup.exe
-          Get-FileHash C:\t\setup.exe
-          Start-Process C:\t\setup.exe -ArgumentList '/S' -Wait
-          $bin = Join-Path $env:LOCALAPPDATA 'Programs/magnetic/resources/bin'
-          Copy-Item "$bin\*.exe", "$bin\*.dll" C:\t\published
-          Copy-Item C:\t\published\* C:\t\withruntime
-          Copy-Item "$bin\ggml-base.en.bin" C:\t\model.bin
-          foreach ($d in 'msvcp140','vcruntime140','vcruntime140_1','vcomp140') { Copy-Item "C:\Windows\System32\$d.dll" C:\t\withruntime }
-      - name: Make a speech clip
-        shell: powershell
-        run: |
-          Add-Type -AssemblyName System.Speech
-          $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
-          $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
-          $s.SetOutputToWaveFile('C:\t\speech.wav', $f)
-          1..6 | ForEach-Object { $s.Speak('The quick brown fox jumps over the lazy dog. Magnetic turns spoken words into an editable timeline.') }
-          $s.Dispose()
-      - name: Build the variant
-        run: |
-          git -c core.autocrlf=false clone -q --depth 1 --branch v1.8.6 https://github.com/ggml-org/whisper.cpp C:\w
-          $f = 'C:\w\ggml\src\ggml-cpu\ggml-cpu.c'
-          $src = [IO.File]::ReadAllText($f)
-          $old = "static inline void ggml_thread_cpu_relax(void) {`n    _mm_pause();`n}"
-          if (-not $src.Contains($old)) { throw 'pattern not found' }
-          $call = @{ switch = 'SwitchToThread()'; sleep = 'Sleep(0)' }['${{ matrix.v }}']
-          $omp = 'OFF'; $extra = @()
-          if ($call) {
-            $new = "static inline void ggml_thread_cpu_relax(void) {`n    static _Thread_local unsigned spins = 0;`n    if (++spins % 1024 == 0) { $call; } else { _mm_pause(); }`n}"
-            [IO.File]::WriteAllText($f, $src.Replace($old, $new))
-          } else {
-            $omp = 'ON'; $lib = (gcc -print-file-name=libgomp.a) -replace '\\','/'
-            "libgomp: $lib"; $extra = "-DOpenMP_gomp_LIBRARY=$lib"
-          }
-          cmake -S C:\w -B C:\w\b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF "-DGGML_OPENMP=$omp" -DWHISPER_BUILD_TESTS=OFF "-DCMAKE_EXE_LINKER_FLAGS=-static" $extra | Select-String 'OpenMP'
-          cmake --build C:\w\b --target whisper-cli 2>&1 | Select-Object -Last 2
-          New-Item -ItemType Directory C:\t\new | Out-Null
-          Copy-Item C:\w\b\bin\whisper-cli.exe C:\t\new
-          objdump -p C:\t\new\whisper-cli.exe | Select-String 'DLL Name' | Where-Object { $_ -notmatch 'api-ms' }
-      - name: Time it
-        run: |
-          function Run($v, $t, $copies) {
-            $w = [Diagnostics.Stopwatch]::StartNew()
-            $ps = 1..$copies | ForEach-Object { Start-Process "C:\t\$v\whisper-cli.exe" -ArgumentList "-m C:\t\model.bin -f C:\t\speech.wav -ml 1 -sow -oj -ojf -of C:\t\$v-$_ -np -t $t" -PassThru -NoNewWindow -RedirectStandardOutput "C:\t\o$_.txt" -RedirectStandardError "C:\t\e$_.txt" }
-            $ok = $true
-            foreach ($p in $ps) { if (-not $p.WaitForExit([Math]::Max(1, 40000 - $w.ElapsedMilliseconds))) { $ok = $false; $p.Kill() } }
-            "{0,5:n1}s{1}" -f $w.Elapsed.TotalSeconds, $(if ($ok) { '' } else { ' STOPPED' })
-          }
-          foreach ($t in 2,4,8) { "TIME one copy, $t threads: published $(Run published $t 1) | new $(Run new $t 1)" }
-          "TIME two copies, 2 threads: published $(Run published 2 2) | new $(Run new 2 2)"
-          "TIME two copies, 4 threads: published $(Run published 4 2) | new $(Run new 4 2)"
-          $hogs = 1..4 | ForEach-Object { Start-Process pwsh -ArgumentList '-NoProfile','-Command','while ($true) {}' -PassThru -WindowStyle Hidden }
-          Start-Sleep 2
-          foreach ($t in 2,4) { "TIME busy PC, $t threads: published $(Run published $t 1) | new $(Run new $t 1)" }
-          $hogs | Stop-Process
-          $a, $b = 'published','new' | ForEach-Object { ,((Get-Content "C:\t\$_-1.json" -Raw | ConvertFrom-Json).transcription | ForEach-Object { "$($_.offsets.from) $($_.offsets.to) $($_.text)" }) }
-          "SAME words and timings: $(($a -join '|') -eq ($b -join '|')) ($($a.Count) words)"
-          exit 0
+          set -euo pipefail
+          [ "$(gh api "repos/$REPO/actions/runs/$RUN" -q '"\(.head_sha) \(.head_branch) \(.conclusion)"')" = "$COMMIT main success" ]
+          [ "$(gh api "repos/$REPO/releases/$RELEASE" -q '"\(.draft) \(.tag_name) \(.target_commitish)"')" = "true v0.2.2 $COMMIT" ]
+          gh run download "$RUN" -R "$REPO" -n magnetic-windows-unsigned -D files
+          cd files
+          ls -l
+          sha256sum -c SHA256SUMS.txt
+          for f in magnetic-0.2.2-setup.exe SHA256SUMS.txt; do
+            curl -fsS -o /dev/null -X POST -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/octet-stream' \
+              --data-binary @"$f" "https://uploads.github.com/repos/$REPO/releases/$RELEASE/assets?name=$f"
+          done
+          gh api "repos/$REPO/releases/$RELEASE" -q '"draft: \(.draft)", (.assets[] | "\(.name) \(.size) \(.digest)")'
