@@ -14,6 +14,8 @@ export default function checkWhisper(context) {
   const built = existsSync(join(BIN_DIR, 'whisper-cli.exe'))
   const prebuilt = existsSync(join(BIN_DIR, 'whisper.dll'))
   if (!built || prebuilt) {
-    throw new Error('Run `npm run build-whisper` before packaging (see "Build & test" in README.md).')
+    throw new Error(
+      'Run `npm run build-whisper` before packaging (see "Build & test" in README.md).'
+    )
   }
 }
