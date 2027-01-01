@@ -52,34 +52,27 @@ jobs:
           Copy-Item C:\w\build\bin\whisper-cli.exe C:\t\own
           (Get-Item C:\t\own\whisper-cli.exe).Length
           objdump -p C:\t\own\whisper-cli.exe | Select-String 'DLL Name'
-      - name: Try all three on a Windows without the runtime
+      - name: Folder names and thread counts
         run: |
-          @'
-          $ProgressPreference = 'SilentlyContinue'
-          "Windows $([Environment]::OSVersion.Version)"
-          foreach ($d in 'msvcp140','vcruntime140','vcruntime140_1','vcomp140') { "$d.dll present: $(Test-Path C:\Windows\System32\$d.dll)" }
-          foreach ($v in 'published','withruntime','own') {
-            Remove-Item C:\t\out.* -ErrorAction SilentlyContinue
+          "ANSI code page: $((Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\Nls\CodePage).ACP)  CPUs: $env:NUMBER_OF_PROCESSORS"
+          foreach ($name in 'plain', "Jos$([char]0xE9)", "$([char]0x65E5)$([char]0x672C)") {
+            $dir = "C:\t\$name"; New-Item -ItemType Directory $dir -Force | Out-Null
+            Copy-Item C:\t\model.bin, C:\t\speech.wav $dir
+            foreach ($v in 'published','own') {
+              Remove-Item "$dir\out.json" -ErrorAction SilentlyContinue
+              & "C:\t\$v\whisper-cli.exe" -m "$dir\model.bin" -f "$dir\speech.wav" -ml 1 -sow -oj -ojf -of "$dir\out" -np -t 4 2>&1 | Out-Null
+              "FOLDER $($name.Length) chars, first code $([int]$name[-1]) $v exit=$LASTEXITCODE transcript=$(Test-Path -LiteralPath "$dir\out.json")"
+            }
+          }
+          foreach ($t in 2,4,8) { foreach ($v in 'published','own') { foreach ($n in 1..2) {
             $w = [Diagnostics.Stopwatch]::StartNew()
-            & "C:\t\$v\whisper-cli.exe" -m C:\t\model.bin -f C:\t\speech.wav -ml 1 -sow -oj -ojf -of C:\t\out -np -t 4 | Out-Null
-            $code = $LASTEXITCODE
-            $w.Stop()
-            "RESULT $v exit=$code hex=$('{0:X8}' -f $code) seconds=$([math]::Round($w.Elapsed.TotalSeconds,1)) transcript=$(Test-Path C:\t\out.json)"
-            if (Test-Path C:\t\out.json) { Move-Item C:\t\out.json "C:\t\$v.json" -Force }
-          }
-          '@ | Set-Content C:\t\try.ps1
-          Start-Service docker
-          (Get-Service docker).WaitForStatus('Running', '00:00:30')
-          docker version --format '{{.Server.Os}} {{.Server.Version}}'
-          docker run --rm -v C:\t:C:\t mcr.microsoft.com/windows/servercore:ltsc2025 powershell -NoProfile -ExecutionPolicy Bypass -File C:\t\try.ps1
-      - name: Compare the transcripts
-        if: always()
+            & "C:\t\$v\whisper-cli.exe" -m C:\t\model.bin -f C:\t\speech.wav -ml 1 -sow -oj -ojf -of C:\t\out -np -t $t 2>&1 | Out-Null
+            "THREADS $t $v $([math]::Round($w.Elapsed.TotalSeconds,1)) s"
+          } } }
+          exit 0
+      - name: Compiler licences
         run: |
-          foreach ($v in 'withruntime','own') {
-            $j = Get-Content "C:\t\$v.json" -Raw | ConvertFrom-Json
-            "$v words=$($j.transcription.Count): $(($j.transcription.text -join '').Substring(0,200))"
-            $j.transcription | ForEach-Object { "$($_.offsets.from),$($_.offsets.to),$($_.text.Trim())" } | Set-Content "C:\t\$v.txt"
-          }
-          $d = Compare-Object (Get-Content C:\t\withruntime.txt) (Get-Content C:\t\own.txt)
-          "Lines that differ in word or timing: $($d.Count)"
-          $d | Select-Object -First 20 | Format-Table
+          Get-ChildItem C:\mingw64 | Format-Table Name
+          Get-ChildItem C:\mingw64\licenses -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FullName) $($_.Length)" }
+          Get-Content C:\mingw64\build-info.txt -TotalCount 60 -ErrorAction SilentlyContinue
+          Get-ChildItem C:\mingw64\licenses -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'mingw-w64|winpthread' } | ForEach-Object { "=====FILE $($_.FullName)"; Get-Content $_.FullName }
