@@ -3,7 +3,9 @@
  * needs into resources/bin/ (gitignored).
  *
  *   - ffmpeg.exe / ffprobe.exe   (gyan.dev release-essentials, pinned 8.1.1)
- *   - whisper-cli.exe (+ DLLs)   (whisper.cpp v1.8.6 win-x64 prebuilt)
+ *   - whisper-cli.exe (+ DLLs)   (whisper.cpp v1.8.6 win-x64 prebuilt, for
+ *                                 development; build-whisper.mjs replaces it
+ *                                 before packaging)
  *   - ggml-base.en.bin           (whisper base.en model, Hugging Face)
  *
  * Idempotent: a second run verifies hashes and skips everything that is

@@ -103,12 +103,15 @@ npm run lint         # eslint
 npm test             # vitest unit tests
 npm run build        # electron-vite production build -> out/
 npm run test:e2e     # Playwright Electron E2E (requires `npm run build` first)
+npm run build-whisper # compile the whisper-cli.exe that ships (once, before packaging)
 npm run package      # NSIS installer + win-unpacked -> dist/ (bundles resources/bin)
 ```
 
 The installer bundles ffmpeg/ffprobe/whisper, their license files, and the base.en model, so the packaged app has no first-run download. `e2e/packaged.spec.ts` boots `dist/win-unpacked/Magnetic.exe` and verifies the bundled binaries resolve; it is skipped until `npm run package` has produced that output.
 
-GitHub builds the same installer in [the Windows build workflow](.github/workflows/windows-build.yml): by hand, on a version tag, and on a pull request that touches packaging. It runs the packaged tests, transcribes a clip with the packaged tools, installs the result, and keeps the installer with the run for 14 days. It never creates a release, and the installer is still unsigned. The workflow marks where signing goes.
+The prebuilt whisper.cpp that `fetch-binaries` downloads needs Microsoft's Visual C++ runtime, so it works for development but not on every user's PC. `npm run build-whisper` compiles the same release as one program that needs only Windows, and packaging stops until you have run it. It needs Git, CMake, Ninja and the [MinGW-w64](https://www.mingw-w64.org/) GCC compiler in `PATH`. GitHub's Windows machines have them all.
+
+GitHub builds the same installer in [the Windows build workflow](.github/workflows/windows-build.yml): by hand, on a version tag, and on a pull request that touches packaging. It runs the packaged tests, transcribes a clip with the packaged tools, installs the result, transcribes again on a clean Windows that lacks the Visual C++ runtime, and keeps the installer with the run for 14 days. It never creates a release, and the installer is still unsigned. The workflow marks where signing goes.
 
 ## Scripts
 
@@ -122,6 +125,7 @@ GitHub builds the same installer in [the Windows build workflow](.github/workflo
 | `test:e2e`       | Playwright `_electron` E2E suite against the built app                      |
 | `package`        | `electron-builder` NSIS installer into `dist/`                              |
 | `fetch-binaries` | Download + sha256-verify ffmpeg/ffprobe/whisper/model into `resources/bin/` |
+| `build-whisper`  | Compile the `whisper-cli.exe` that goes into the installer                  |
 | `fixtures`       | Generate deterministic test media into `fixtures/`                          |
 | `format`         | Prettier write                                                              |
 

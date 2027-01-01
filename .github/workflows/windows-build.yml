@@ -15,6 +15,8 @@ on:
       - package-lock.json
       - build/**
       - scripts/fetch-binaries.mjs
+      - scripts/build-whisper.mjs
+      - scripts/check-whisper.mjs
       - scripts/magnetic-mcp.mjs
       - e2e/packaged.spec.ts
 
@@ -26,6 +28,9 @@ jobs:
     name: Build and verify the installer
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      # Windows without extras, so without the Visual C++ runtime that this machine has.
+      CLEAN_WINDOWS: mcr.microsoft.com/windows/servercore:ltsc2025
     steps:
       - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -35,10 +40,17 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
+      - name: Start downloading a clean Windows
+        # It takes minutes, so it runs beside the build. The check near the end uses it.
+        shell: pwsh
+        run: |
+          Start-Service docker
+          Start-Process docker -ArgumentList 'pull', '--quiet', $env:CLEAN_WINDOWS -WindowStyle Hidden
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
       - run: npm run fetch-binaries
+      - run: npm run build-whisper
       - run: npm run build
       - name: Package the installer
         run: npx --no-install electron-builder --win --publish never
@@ -56,12 +68,14 @@ jobs:
         run: npx --no-install playwright test e2e/packaged.spec.ts
 
       - name: Transcribe a clip with the packaged tools
+        # With more threads than cores: that took minutes before build-whisper's WAIT_FIX.
+        timeout-minutes: 2
         shell: pwsh
         run: |
           $bin = 'dist/win-unpacked/resources/bin'
           & "$bin/ffmpeg.exe" -v error -y -i fixtures/speech.wav -ar 16000 -ac 1 fixtures/speech-16k.wav
           if ($LASTEXITCODE) { throw 'The packaged ffmpeg failed.' }
-          & "$bin/whisper-cli.exe" -m "$bin/ggml-base.en.bin" -f fixtures/speech-16k.wav -np -nt -otxt -of fixtures/speech
+          & "$bin/whisper-cli.exe" -m "$bin/ggml-base.en.bin" -f fixtures/speech-16k.wav -t 8 -np -nt -otxt -of fixtures/speech
           if ($LASTEXITCODE) { throw 'The packaged whisper failed.' }
           if (-not (Select-String -Path fixtures/speech.txt -Pattern 'quick brown fox' -Quiet)) { throw 'The transcript is missing its key sentence.' }
 
@@ -78,6 +92,24 @@ jobs:
           if (Test-Path "$bin/.cache") { throw 'The download cache was packaged.' }
           $installed = (Get-ChildItem $app -Recurse -Force -File | Measure-Object Length -Sum).Sum
           "$($setup.Name): $($setup.Length) bytes, $installed bytes installed"
+
+      - name: Transcribe on a clean Windows
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory C:/clean | Out-Null
+          $bin = Join-Path $env:LOCALAPPDATA 'Programs/magnetic/resources/bin'
+          Copy-Item "$bin/*" C:/clean -Exclude ffmpeg.exe, ffprobe.exe
+          Copy-Item fixtures/speech-16k.wav C:/clean
+          @'
+          foreach ($name in 'msvcp140', 'vcruntime140', 'vcruntime140_1', 'vcomp140') {
+            if (Test-Path "C:/Windows/System32/$name.dll") { throw "This Windows has $name.dll, so it proves nothing." }
+          }
+          & C:/clean/whisper-cli.exe -m C:/clean/ggml-base.en.bin -f C:/clean/speech-16k.wav -np -nt -otxt -of C:/clean/speech
+          exit $LASTEXITCODE
+          '@ | Set-Content C:/clean/check.ps1
+          docker run --rm -v C:/clean:C:/clean $env:CLEAN_WINDOWS powershell -NoProfile -ExecutionPolicy Bypass -File C:/clean/check.ps1
+          if ($LASTEXITCODE) { throw "Whisper failed on a clean Windows (exit code $LASTEXITCODE)." }
+          if (-not (Select-String -Path C:/clean/speech.txt -Pattern 'quick brown fox' -Quiet)) { throw 'The transcript is missing its key sentence.' }
 
       # SIGNING GOES HERE. It isn't set up, so the installer below is unsigned.
       # It needs an account, a key or token saved as a repository secret, and the maintainer's approval of each release.
