@@ -1,0 +1,100 @@
+name: Windows build
+
+# Builds and checks the installer on a GitHub machine. It publishes nothing: the token is read-only, electron-builder
+# runs with --publish never, and the installer stays with the run as an artifact. Making a release is a separate step
+# that a person takes.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/windows-build.yml
+      - electron-builder.yml
+      - package.json
+      - package-lock.json
+      - build/**
+      - scripts/fetch-binaries.mjs
+      - scripts/magnetic-mcp.mjs
+      - e2e/packaged.spec.ts
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and verify the installer
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run fetch-binaries
+      - run: npm run build
+      - name: Package the installer
+        run: npx --no-install electron-builder --win --publish never
+      - run: npm run fixtures
+      - name: Set a screen size the app supports
+        # GitHub's machines start at 1024x768. Magnetic's smallest window is 1280x800.
+        shell: powershell
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Add-Type -AssemblyName System.Windows.Forms
+          $screen = [System.Windows.Forms.SystemInformation]::PrimaryMonitorSize
+          "Screen: $($screen.Width)x$($screen.Height)"
+          if ($screen.Width -lt 1440 -or $screen.Height -lt 900) { throw 'The screen is too small for the app.' }
+      - name: Run the packaged app's tests
+        run: npx --no-install playwright test e2e/packaged.spec.ts
+
+      - name: Transcribe a clip with the packaged tools
+        shell: pwsh
+        run: |
+          $bin = 'dist/win-unpacked/resources/bin'
+          & "$bin/ffmpeg.exe" -v error -y -i fixtures/speech.wav -ar 16000 -ac 1 fixtures/speech-16k.wav
+          if ($LASTEXITCODE) { throw 'The packaged ffmpeg failed.' }
+          & "$bin/whisper-cli.exe" -m "$bin/ggml-base.en.bin" -f fixtures/speech-16k.wav -np -nt -otxt -of fixtures/speech
+          if ($LASTEXITCODE) { throw 'The packaged whisper failed.' }
+          if (-not (Select-String -Path fixtures/speech.txt -Pattern 'quick brown fox' -Quiet)) { throw 'The transcript is missing its key sentence.' }
+
+      - name: Install it and check what was installed
+        shell: pwsh
+        run: |
+          $setup = Get-Item dist/magnetic-*-setup.exe
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $app = Join-Path $env:LOCALAPPDATA 'Programs/magnetic'
+          $bin = Join-Path $app 'resources/bin'
+          foreach ($file in "$app/Magnetic.exe", "$app/Uninstall Magnetic.exe", "$bin/ffmpeg.exe", "$bin/ffprobe.exe", "$bin/whisper-cli.exe", "$bin/ggml-base.en.bin", "$bin/FFMPEG-LICENSE.txt", "$bin/whisper.cpp-LICENSE.txt") {
+            if (-not (Test-Path $file)) { throw "Missing after install: $file" }
+          }
+          if (Test-Path "$bin/.cache") { throw 'The download cache was packaged.' }
+          $installed = (Get-ChildItem $app -Recurse -Force -File | Measure-Object Length -Sum).Sum
+          "$($setup.Name): $($setup.Length) bytes, $installed bytes installed"
+
+      # SIGNING GOES HERE. It isn't set up, so the installer below is unsigned.
+      # It needs an account, a key or token saved as a repository secret, and the maintainer's approval of each release.
+      # Magnetic.exe and the uninstaller are inside the installer, so they have to be signed while electron-builder
+      # packages them, and the installer after that. Run it on tags only, never on a pull request.
+
+      - name: Write the checksum
+        shell: pwsh
+        run: |
+          $setup = Get-Item dist/magnetic-*-setup.exe
+          "$((Get-FileHash $setup).Hash.ToLower())  $($setup.Name)" | Tee-Object dist/SHA256SUMS.txt
+      - name: Keep the installer and its checksum with this run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: magnetic-windows-unsigned
+          path: |
+            dist/magnetic-*-setup.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14

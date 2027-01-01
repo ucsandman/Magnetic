@@ -41,7 +41,9 @@ const FFMPEG = {
   url: 'https://github.com/GyanD/codexffmpeg/releases/download/8.1.1/ffmpeg-8.1.1-essentials_build.zip',
   sha256: '6f58ce889f59c311410f7d2b18895b33c03456463486f3b1ebc93d97a0f54541',
   archive: 'ffmpeg-8.1.1-essentials_build.zip',
-  outputs: ['ffmpeg.exe', 'ffprobe.exe']
+  outputs: ['ffmpeg.exe', 'ffprobe.exe'],
+  // The GPL has to travel with the two programs above.
+  license: 'FFMPEG-LICENSE.txt'
 }
 
 const WHISPER = {
@@ -123,7 +125,9 @@ function walk(dir, predicate, found = []) {
 
 async function installFfmpeg() {
   console.log(`[1/3] ${FFMPEG.name}`)
-  const satisfied = FFMPEG.outputs.every((file) => existsSync(join(BIN_DIR, file)))
+  const satisfied = [...FFMPEG.outputs, FFMPEG.license].every((file) =>
+    existsSync(join(BIN_DIR, file))
+  )
   if (satisfied && existsSync(join(CACHE_DIR, FFMPEG.archive))) {
     const cachedHash = await sha256OfFile(join(CACHE_DIR, FFMPEG.archive))
     if (cachedHash === FFMPEG.sha256) {
@@ -141,6 +145,9 @@ async function installFfmpeg() {
     copyFileSync(source, join(BIN_DIR, output))
     console.log(`  installed ${output}`)
   }
+  const [license] = walk(tmp, (name) => name === 'LICENSE')
+  if (license === undefined) throw new Error(`LICENSE not found inside ${FFMPEG.archive}`)
+  copyFileSync(license, join(BIN_DIR, FFMPEG.license))
   rmSync(tmp, { recursive: true, force: true })
 }
 

@@ -16,6 +16,11 @@ files:
 extraResources:
   - from: resources/bin
     to: bin
+    filter:
+      - '**/*'
+      - '!.cache{,/**/*}' # fetch-binaries' downloads: a second copy of everything above
+  - from: build/licenses
+    to: bin
   - from: scripts/magnetic-mcp.mjs
     to: magnetic-mcp.mjs
 win:
