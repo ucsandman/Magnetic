@@ -13,6 +13,7 @@ files:
   - '!{.supergoal,docs}/**'
   - '!{playwright.config.ts,*.spec.ts,*.test.ts}'
   - '!resources/**'
+beforePack: ./scripts/check-whisper.mjs
 extraResources:
   - from: resources/bin
     to: bin
