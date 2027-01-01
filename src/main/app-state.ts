@@ -1,7 +1,13 @@
 import { BrowserWindow, dialog } from 'electron'
 import { copyFileSync, existsSync } from 'fs'
 import { join } from 'path'
-import type { AssetView, ImportResult, LibrarySnapshot, MediaAsset } from '../shared/types'
+import type {
+  AssetView,
+  ImportActivity,
+  ImportResult,
+  LibrarySnapshot,
+  MediaAsset
+} from '../shared/types'
 import { IPC } from '../shared/channels'
 import { LibraryStore } from './project-io/library'
 import { importPaths } from './project-io/import'
@@ -266,10 +272,29 @@ function enqueueAssetJobs(asset: MediaAsset): void {
   enqueueTranscription(asset.id)
 }
 
+/** One entry per running importAndProcess call — a second import can overlap the first. */
+const runningImports = new Map<symbol, ImportActivity>()
+
+function broadcastImportActivity(): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    window.webContents.send(IPC.importActivity, [...runningImports.values()])
+  }
+}
+
 /** Import files, then kick off background filmstrip/waveform generation. */
 export async function importAndProcess(paths: string[]): Promise<ImportResult> {
   const lib = getStore()
-  const result = await importPaths(lib, paths)
+  const run = Symbol('import')
+  let result: ImportResult
+  try {
+    result = await importPaths(lib, paths, (activity) => {
+      runningImports.set(run, activity)
+      broadcastImportActivity()
+    })
+  } finally {
+    runningImports.delete(run)
+    broadcastImportActivity()
+  }
   for (const id of result.importedIds) {
     enqueueAssetJobs(lib.assets[id])
   }

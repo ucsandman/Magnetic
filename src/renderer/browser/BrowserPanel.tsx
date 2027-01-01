@@ -8,7 +8,7 @@ import {
   type MouseEvent,
   type ReactNode
 } from 'react'
-import type { AssetView, ImportError, Rating } from '../../shared/types'
+import type { AssetView, ImportActivity, ImportError, Rating } from '../../shared/types'
 import { formatDurationFlicks } from '../../shared/timecode'
 import { reportImportErrors } from '../../shared/import-feedback'
 import { registerShortcut } from '../shortcuts'
@@ -35,6 +35,7 @@ export function BrowserPanel(): ReactNode {
   const [view, setView] = useState<ViewMode>('grid')
   const [eventId, setEventId] = useState<string | null>(null)
   const [importErrors, setImportErrors] = useState<ImportError[]>([])
+  const [runningImports, setRunningImports] = useState<ImportActivity[]>([])
   const [lastClickedId, setLastClickedId] = useState<string | null>(null)
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
 
@@ -197,6 +198,9 @@ export function BrowserPanel(): ReactNode {
     await reportImportErrors(() => window.api.importDialog(), setImportErrors)
   }
 
+  // Camera files take a while to copy and nothing else shows until they finish.
+  useEffect(() => window.api.onImportActivity(setRunningImports), [])
+
   // Ctrl+Shift+T toggles the timeline-transcript tab
   useEffect(() => {
     return registerShortcut('browser-transcript-tab', {
@@ -302,6 +306,17 @@ export function BrowserPanel(): ReactNode {
               </button>
             )}
           </div>
+          {runningImports.length > 0 && (
+            <div className="import-activity" data-testid="import-activity" role="status">
+              {runningImports.map((activity, index) => (
+                <div key={index}>
+                  Importing {activity.file}
+                  {activity.total > 1 && ` (${activity.position} of ${activity.total})`}… Large
+                  files can take a few minutes.
+                </div>
+              ))}
+            </div>
+          )}
           {importErrors.length > 0 && (
             <div className="import-errors" data-testid="import-errors">
               {importErrors.map((error) => (

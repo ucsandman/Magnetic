@@ -394,6 +394,13 @@ select,
   min-width: 60px;
 }
 
+.import-activity {
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-dim);
+  font-size: var(--font-size-small);
+  padding: 6px 10px;
+}
+
 .import-errors {
   background: #3a1d1d;
   border-bottom: 1px solid #5c2b2b;
