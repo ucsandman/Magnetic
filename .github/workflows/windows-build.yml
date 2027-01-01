@@ -43,6 +43,15 @@ jobs:
       - name: Package the installer
         run: npx --no-install electron-builder --win --publish never
       - run: npm run fixtures
+      - name: Set a screen size the app supports
+        # GitHub's machines start at 1024x768. Magnetic's smallest window is 1280x800.
+        shell: powershell
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Add-Type -AssemblyName System.Windows.Forms
+          $screen = [System.Windows.Forms.SystemInformation]::PrimaryMonitorSize
+          "Screen: $($screen.Width)x$($screen.Height)"
+          if ($screen.Width -lt 1440 -or $screen.Height -lt 900) { throw 'The screen is too small for the app.' }
       - name: Run the packaged app's tests
         run: npx --no-install playwright test e2e/packaged.spec.ts
 
