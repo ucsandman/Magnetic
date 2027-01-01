@@ -106,7 +106,9 @@ npm run test:e2e     # Playwright Electron E2E (requires `npm run build` first)
 npm run package      # NSIS installer + win-unpacked -> dist/ (bundles resources/bin)
 ```
 
-The installer bundles ffmpeg/ffprobe/whisper and the base.en model (~250 MB of binaries), so the packaged app has no first-run download. `e2e/packaged.spec.ts` boots `dist/win-unpacked/Magnetic.exe` and verifies the bundled binaries resolve; it is skipped until `npm run package` has produced that output.
+The installer bundles ffmpeg/ffprobe/whisper, their license files, and the base.en model, so the packaged app has no first-run download. `e2e/packaged.spec.ts` boots `dist/win-unpacked/Magnetic.exe` and verifies the bundled binaries resolve; it is skipped until `npm run package` has produced that output.
+
+GitHub builds the same installer in [the Windows build workflow](.github/workflows/windows-build.yml): by hand, on a version tag, and on a pull request that touches packaging. It runs the packaged tests, transcribes a clip with the packaged tools, installs the result, and keeps the installer with the run for 14 days. It never creates a release, and the installer is still unsigned. The workflow marks where signing goes.
 
 ## Scripts
 
