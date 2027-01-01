@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import { spawn } from 'child_process'
 import { existsSync } from 'fs'
 import { z } from 'zod'
+import type { SerializedHistory } from '../shared/timeline/undo'
 import {
   assetIdPayloadSchema,
   importPathsPayloadSchema,
@@ -71,7 +72,7 @@ export interface IpcDeps {
   setRating(assetId: string, rating: 'none' | 'favorite' | 'rejected'): void
   deleteAsset(assetId: string): void
   getProject(): Project
-  saveSequence(projectId: string, sequence: Sequence): void
+  saveSequence(projectId: string, sequence: Sequence, history?: SerializedHistory): void
   ensurePcm(assetId: string): Promise<string | null>
   ensureProxy(assetId: string): Promise<string>
   transcribe(assetId: string): void
@@ -80,6 +81,9 @@ export interface IpcDeps {
   getSettings(): {
     autoTranscribe: boolean
     anthropicApiKey: string | null
+    copilotBaseUrl: string | null
+    copilotModel: string | null
+    copilotProtocol: 'anthropic' | 'openai' | null
     agentAccess: boolean
     agentToken: string | null
     agentMediaFolders: string[]
@@ -88,6 +92,9 @@ export interface IpcDeps {
   setSettings(settings: {
     autoTranscribe?: boolean
     anthropicApiKey?: string | null
+    copilotBaseUrl?: string | null
+    copilotModel?: string | null
+    copilotProtocol?: 'anthropic' | 'openai' | null
     agentAccess?: boolean
     agentToken?: string
     agentMediaFolders?: string[]
@@ -137,7 +144,7 @@ export function registerIpc(deps: IpcDeps, env: NodeJS.ProcessEnv = process.env)
   handleValidated(IPC.projectGet, z.undefined(), async () => deps.getProject())
 
   handleValidated(IPC.projectSaveSequence, saveSequencePayloadSchema, async (payload) => {
-    deps.saveSequence(payload.projectId, payload.sequence)
+    deps.saveSequence(payload.projectId, payload.sequence, payload.history)
   })
 
   handleValidated(IPC.mediaEnsurePcm, assetIdPayloadSchema, (payload) =>
@@ -164,6 +171,20 @@ export function registerIpc(deps: IpcDeps, env: NodeJS.ProcessEnv = process.env)
       .strictObject({
         autoTranscribe: z.boolean().optional(),
         anthropicApiKey: z.string().nullable().optional(),
+        copilotBaseUrl: z
+          .string()
+          .refine((value) => {
+            try {
+              new URL(value)
+              return true
+            } catch {
+              return false
+            }
+          }, 'must be an absolute URL (e.g. http://127.0.0.1:8081)')
+          .nullable()
+          .optional(),
+        copilotModel: z.string().nullable().optional(),
+        copilotProtocol: z.enum(['anthropic', 'openai']).nullable().optional(),
         agentAccess: z.boolean().optional(),
         agentToken: z.string().min(8).optional(),
         agentMediaFolders: z.array(z.string()).optional(),

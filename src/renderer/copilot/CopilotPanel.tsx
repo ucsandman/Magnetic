@@ -57,6 +57,13 @@ export function CopilotPanel({ onClose }: { onClose(): void }): ReactNode {
   const [keyLoaded, setKeyLoaded] = useState(false)
   const [keyDraft, setKeyDraft] = useState('')
   const [editingKey, setEditingKey] = useState(false)
+  const [baseUrl, setBaseUrl] = useState<string | null>(null)
+  const [model, setModel] = useState<string | null>(null)
+  const [baseUrlDraft, setBaseUrlDraft] = useState('')
+  const [modelDraft, setModelDraft] = useState('')
+  const [protocol, setProtocol] = useState<'anthropic' | 'openai' | null>(null)
+  const [protocolDraft, setProtocolDraft] = useState<'anthropic' | 'openai'>('anthropic')
+  const [copied, setCopied] = useState(false)
   const [cliStatus, setCliStatus] = useState<{ found: boolean; version: string | null } | null>(
     null
   )
@@ -75,6 +82,17 @@ export function CopilotPanel({ onClose }: { onClose(): void }): ReactNode {
     void window.api.getSettings().then((settings) => {
       setApiKey(settings.anthropicApiKey)
       setKeyLoaded(true)
+      setBaseUrl(settings.copilotBaseUrl)
+      setBaseUrlDraft(settings.copilotBaseUrl ?? '')
+      setModel(settings.copilotModel)
+      setModelDraft(settings.copilotModel ?? '')
+      setProtocol(settings.copilotProtocol)
+      setProtocolDraft(
+        settings.copilotProtocol ??
+          ((settings.copilotBaseUrl ?? '').includes('anthropic') || settings.copilotBaseUrl === null
+            ? 'anthropic'
+            : 'openai')
+      )
       setProviderSetting(settings.copilotProvider)
     })
     checkCli()
@@ -177,6 +195,32 @@ export function CopilotPanel({ onClose }: { onClose(): void }): ReactNode {
     })
   }
 
+  const saveEndpoint = (): void => {
+    const nextBaseUrl = baseUrlDraft.trim()
+    const nextModel = modelDraft.trim()
+    void window.api
+      .setSettings({
+        copilotBaseUrl: nextBaseUrl === '' ? null : nextBaseUrl,
+        copilotModel: nextModel === '' ? null : nextModel,
+        copilotProtocol: nextBaseUrl === '' ? null : protocolDraft
+      })
+      .then(() => {
+        setBaseUrl(nextBaseUrl === '' ? null : nextBaseUrl)
+        setModel(nextModel === '' ? null : nextModel)
+        setProtocol(nextBaseUrl === '' ? null : protocolDraft)
+      })
+  }
+
+  const copyChat = (): void => {
+    const text = turns
+      .map((turn) => `${turn.role === 'user' ? 'You' : 'Copilot'}: ${turn.text}`)
+      .join('\n\n')
+    void navigator.clipboard.writeText(text).then(() => {
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1500)
+    })
+  }
+
   const send = (): void => {
     const chat = useCopilotChat.getState()
     const text = question.trim()
@@ -253,7 +297,14 @@ export function CopilotPanel({ onClose }: { onClose(): void }): ReactNode {
             useCopilotChat.getState().setCliSessionId(result.sessionId)
             return result
           })
-        : streamCopilotTurn({ ...shared, apiKey: apiKey as string, turns: nextTurns })
+        : streamCopilotTurn({
+            ...shared,
+            apiKey: apiKey as string,
+            baseUrl,
+            model,
+            protocol: protocol ?? undefined,
+            turns: nextTurns
+          })
     void turnPromise
       .then((result) => {
         const current = useCopilotChat.getState()
@@ -341,8 +392,9 @@ export function CopilotPanel({ onClose }: { onClose(): void }): ReactNode {
       {needsKey && (
         <div className="copilot-setup" data-testid="copilot-setup">
           <p>
-            The copilot talks to the Anthropic API with your own key. It is stored on this machine
-            (app settings), sent only to api.anthropic.com, and never logged.
+            The copilot talks to the Anthropic-compatible API with your own key. It is stored on
+            this machine (app settings) and never logged. Default endpoint: api.anthropic.com — or
+            set your own below.
           </p>
           <div className="copilot-input-row">
             <input
@@ -372,13 +424,63 @@ export function CopilotPanel({ onClose }: { onClose(): void }): ReactNode {
           </div>
         </div>
       )}
+      {provider === 'apiKey' && keyLoaded && (
+        <div className="copilot-setup" data-testid="copilot-endpoint">
+          <p>
+            Optional: point the key provider at any compatible endpoint. Protocol selects the wire
+            format — Anthropic-compatible (default; e.g. api.anthropic.com, z.ai's /api/anthropic)
+            or OpenAI-compatible chat/completions (e.g. z.ai's coding endpoint, OpenRouter,
+            llama.cpp). Empty base URL means api.anthropic.com with the built-in model.
+          </p>
+          <div className="copilot-input-row">
+            <select
+              data-testid="copilot-protocol"
+              value={protocolDraft}
+              onChange={(event) => setProtocolDraft(event.target.value as 'anthropic' | 'openai')}
+            >
+              <option value="anthropic">Anthropic-compatible</option>
+              <option value="openai">OpenAI-compatible</option>
+            </select>
+            <input
+              type="text"
+              data-testid="copilot-baseurl-input"
+              placeholder="Base URL (empty = api.anthropic.com)"
+              value={baseUrlDraft}
+              onChange={(event) => setBaseUrlDraft(event.target.value)}
+            />
+            <input
+              type="text"
+              data-testid="copilot-model-input"
+              placeholder="Model id (empty = built-in)"
+              value={modelDraft}
+              onChange={(event) => setModelDraft(event.target.value)}
+            />
+            <button
+              type="button"
+              className="primary"
+              data-testid="copilot-endpoint-save"
+              onClick={saveEndpoint}
+            >
+              Save endpoint
+            </button>
+          </div>
+        </div>
+      )}
       {!needsKey && !needsCli && keyLoaded && (
         <>
+          {turns.length > 0 && (
+            <div className="copilot-log-tools">
+              <button type="button" data-testid="copilot-copy" onClick={copyChat}>
+                {copied ? 'Copied ✓' : 'Copy chat'}
+              </button>
+            </div>
+          )}
           <div className="copilot-log" data-testid="copilot-log" ref={logRef}>
             {turns.length === 0 && streaming === null && (
               <div className="browser-empty">
-                Ask about the open cut — “what happens in the first 30 seconds?”, “where does it
-                drag?”, “which takes mention the launch date?”
+                Try an edit instruction — “remove the dead air after the intro”, “cut the part
+                where I repeat myself”, “tighten the tail after the last word” — or ask about the
+                open cut (“what happens in the first 30 seconds?”).
               </div>
             )}
             {turns.map((turn, index) => (
@@ -481,7 +583,7 @@ export function CopilotPanel({ onClose }: { onClose(): void }): ReactNode {
             <input
               type="text"
               data-testid="copilot-question"
-              placeholder="Ask about this cut…"
+              placeholder='Edit instruction or question — e.g. "remove the dead air after the intro"…'
               value={question}
               disabled={streaming !== null}
               onChange={(event) => setQuestion(event.target.value)}

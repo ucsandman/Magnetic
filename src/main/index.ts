@@ -41,12 +41,18 @@ import {
   getAgentToken,
   getAnthropicApiKey,
   getAutoTranscribe,
+  getCopilotBaseUrl,
+  getCopilotModel,
+  getCopilotProtocol,
   getCopilotProvider,
   setAgentAccess,
   setAgentMediaFolders,
   setAgentToken,
   setAnthropicApiKey,
   setAutoTranscribe,
+  setCopilotBaseUrl,
+  setCopilotModel,
+  setCopilotProtocol,
   setCopilotProvider
 } from './project-io/library'
 
@@ -109,7 +115,7 @@ app.whenReady().then(async () => {
     setRating: (assetId, rating) => getStore().setRating(assetId, rating),
     deleteAsset: (assetId) => getStore().deleteAsset(assetId),
     getProject: () => getStore().getOrCreateDefaultProject(),
-    saveSequence: (projectId, sequence) => getStore().saveProjectSequence(projectId, sequence),
+    saveSequence: (projectId, sequence, history) => getStore().saveProjectSequence(projectId, sequence, history),
     ensurePcm: (assetId) => ensurePcmUrl(assetId),
     ensureProxy: (assetId) => ensureProxyUrl(assetId),
     transcribe: (assetId) => enqueueTranscription(assetId),
@@ -118,6 +124,9 @@ app.whenReady().then(async () => {
     getSettings: () => ({
       autoTranscribe: getAutoTranscribe(),
       anthropicApiKey: getAnthropicApiKey(),
+      copilotBaseUrl: getCopilotBaseUrl(),
+      copilotModel: getCopilotModel(),
+      copilotProtocol: getCopilotProtocol(),
       agentAccess: getAgentAccess(),
       agentToken: getAgentToken(),
       agentMediaFolders: getAgentMediaFolders(),
@@ -126,6 +135,9 @@ app.whenReady().then(async () => {
     setSettings: (settings) => {
       if (settings.autoTranscribe !== undefined) setAutoTranscribe(settings.autoTranscribe)
       if (settings.anthropicApiKey !== undefined) setAnthropicApiKey(settings.anthropicApiKey)
+      if (settings.copilotBaseUrl !== undefined) setCopilotBaseUrl(settings.copilotBaseUrl)
+      if (settings.copilotModel !== undefined) setCopilotModel(settings.copilotModel)
+      if (settings.copilotProtocol !== undefined) setCopilotProtocol(settings.copilotProtocol)
       if (settings.agentToken !== undefined) setAgentToken(settings.agentToken)
       if (settings.agentMediaFolders !== undefined) setAgentMediaFolders(settings.agentMediaFolders)
       if (settings.copilotProvider !== undefined) setCopilotProvider(settings.copilotProvider)

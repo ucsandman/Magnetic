@@ -4,6 +4,7 @@ import { join } from 'path'
 import { randomUUID } from 'crypto'
 import { app } from 'electron'
 import type { Event, Library, MediaAsset, Project, Rating, Sequence } from '../../shared/types'
+import type { SerializedHistory } from '../../shared/timeline/undo'
 import { rippleDelete } from '../../shared/timeline/ops'
 import { readJson, writeJsonAtomic } from './atomic'
 
@@ -18,6 +19,12 @@ interface SettingsJson {
   autoTranscribe?: boolean
   /** Anthropic API key for the Copilot advisor. Stored here (userData), never in the renderer's localStorage, never logged. */
   anthropicApiKey?: string
+  /** Anthropic-compatible base URL for the API-key provider (e.g. a local gateway). Absent = api.anthropic.com. */
+  copilotBaseUrl?: string
+  /** Model id the API-key provider requests. Absent = the built-in default. */
+  copilotModel?: string
+  /** Wire protocol the API-key endpoint speaks: 'anthropic' (messages) or 'openai' (chat/completions). */
+  copilotProtocol?: 'anthropic' | 'openai'
   /** Agent Access: external agents may connect through the MCP sidecar. Off by default. */
   agentAccess?: boolean
   /** Bearer token for the agent sidecar; generated on first enable, rotatable. */
@@ -44,6 +51,42 @@ export function setAnthropicApiKey(key: string | null): void {
   const settings = { ...readSettings() }
   if (key === null || key === '') delete settings.anthropicApiKey
   else settings.anthropicApiKey = key
+  writeSettings(settings)
+}
+
+export function getCopilotBaseUrl(): string | null {
+  return readSettings().copilotBaseUrl ?? null
+}
+
+export function setCopilotBaseUrl(url: string | null): void {
+  const settings = { ...readSettings() }
+  const trimmed = url?.trim() ?? ''
+  if (trimmed === '') delete settings.copilotBaseUrl
+  else settings.copilotBaseUrl = trimmed
+  writeSettings(settings)
+}
+
+export function getCopilotModel(): string | null {
+  return readSettings().copilotModel ?? null
+}
+
+export function setCopilotModel(model: string | null): void {
+  const settings = { ...readSettings() }
+  const trimmed = model?.trim() ?? ''
+  if (trimmed === '') delete settings.copilotModel
+  else settings.copilotModel = trimmed
+  writeSettings(settings)
+}
+
+export function getCopilotProtocol(): 'anthropic' | 'openai' | null {
+  const value = readSettings().copilotProtocol
+  return value === 'anthropic' || value === 'openai' ? value : null
+}
+
+export function setCopilotProtocol(protocol: 'anthropic' | 'openai' | null): void {
+  const settings = { ...readSettings() }
+  if (protocol === null) delete settings.copilotProtocol
+  else settings.copilotProtocol = protocol
   writeSettings(settings)
 }
 
@@ -226,10 +269,12 @@ export class LibraryStore {
     return this.projects[0]
   }
 
-  saveProjectSequence(projectId: string, sequence: Sequence): void {
+  saveProjectSequence(projectId: string, sequence: Sequence, history?: SerializedHistory): void {
     const project = this.projects.find((candidate) => candidate.id === projectId)
     if (project === undefined) throw new Error(`unknown project: ${projectId}`)
     project.sequence = sequence
+    if (history === undefined) delete project.history
+    else project.history = history
     this.scheduleSave()
   }
 
