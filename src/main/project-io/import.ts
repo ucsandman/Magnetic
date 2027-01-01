@@ -1,10 +1,10 @@
 import { createHash } from 'crypto'
 import { execFile } from 'child_process'
-import { copyFileSync, createReadStream, existsSync, linkSync } from 'fs'
+import { copyFileSync, createReadStream, existsSync, linkSync, rmSync } from 'fs'
 import { basename, extname, join } from 'path'
 import { randomUUID } from 'crypto'
 import { promisify } from 'util'
-import type { ImportResult, MediaAsset } from '../../shared/types'
+import type { ImportActivity, ImportResult, MediaAsset } from '../../shared/types'
 import { ffmpegPath } from '../binaries'
 import type { LibraryStore } from './library'
 import { probeMedia } from './probe'
@@ -31,6 +31,15 @@ export function linkOrCopy(sourcePath: string, destPath: string): void {
   }
 }
 
+/** Best-effort: a locked file (Windows EBUSY) must not hide the error that got us here. */
+function removePartial(path: string): void {
+  try {
+    rmSync(path, { force: true })
+  } catch (error) {
+    console.error(`import: could not remove partial file ${path}:`, error)
+  }
+}
+
 async function copyIntoLibrary(sourcePath: string, destPath: string): Promise<void> {
   if (REMUX_EXTENSIONS.has(extname(sourcePath).toLowerCase())) {
     try {
@@ -41,7 +50,11 @@ async function copyIntoLibrary(sourcePath: string, destPath: string): Promise<vo
       )
       return // the remux WRITES a new file — only the byte-copy path can hardlink
     } catch {
-      // fall through to byte copy — the file probed fine, so keep it playable-as-is
+      // fall through to link/copy — the file probed fine, so keep it playable-as-is.
+      // A failed remux leaves a partial file behind: drop it, or linkSync always
+      // fails with EEXIST and a multi-GB clip needs a full byte copy (which a
+      // full disk, the likely reason the remux failed, has no room for).
+      removePartial(destPath)
     }
   }
   linkOrCopy(sourcePath, destPath)
@@ -73,16 +86,24 @@ function destinationName(store: LibraryStore, fileName: string): string {
 /**
  * Import files into the library: probe metadata, copy into media/, hash, and
  * register a MediaAsset. Unreadable files are reported per-file, not thrown.
+ * onActivity fires before each file so the UI can show a long import is running.
  */
-export async function importPaths(store: LibraryStore, paths: string[]): Promise<ImportResult> {
+export async function importPaths(
+  store: LibraryStore,
+  paths: string[],
+  onActivity: (activity: ImportActivity) => void = () => {}
+): Promise<ImportResult> {
   const result: ImportResult = { importedIds: [], errors: [] }
 
-  for (const sourcePath of paths) {
+  for (const [index, sourcePath] of paths.entries()) {
+    onActivity({ file: basename(sourcePath), position: index + 1, total: paths.length })
+    let writtenPath: string | null = null
     try {
       if (!existsSync(sourcePath)) throw new Error('file does not exist')
       const probe = await probeMedia(sourcePath)
       const fileName = destinationName(store, basename(sourcePath))
       const destPath = join(store.mediaDir(), fileName)
+      writtenPath = destPath
       await copyIntoLibrary(sourcePath, destPath)
       const contentHash = await sha1OfFile(destPath)
       const asset: MediaAsset = {
@@ -96,8 +117,11 @@ export async function importPaths(store: LibraryStore, paths: string[]): Promise
         rating: 'none'
       }
       store.addAsset(asset)
+      writtenPath = null
       result.importedIds.push(asset.id)
     } catch (error) {
+      // No asset points at it, so a half-written copy would only eat disk space.
+      if (writtenPath !== null) removePartial(writtenPath)
       result.errors.push({
         file: basename(sourcePath),
         reason: error instanceof Error ? error.message : String(error)

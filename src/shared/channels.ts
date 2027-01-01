@@ -59,6 +59,8 @@ export const IPC = {
   copilotCliDelta: 'copilotCli:delta',
   /** main -> renderer push: full library snapshot after any change */
   libraryChanged: 'library:changed',
+  /** main -> renderer push: imports running right now (empty when idle) */
+  importActivity: 'library:importActivity',
   /** main -> renderer push: Edit menu command ('undo' | 'redo') */
   editCommand: 'edit:command',
   /** renderer -> main notify: undo/redo availability for menu enablement */

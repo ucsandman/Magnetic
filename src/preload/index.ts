@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { IPC } from '../shared/channels'
 import type { MagneticApi } from '../shared/ipc'
-import type { LibrarySnapshot } from '../shared/types'
+import type { ImportActivity, LibrarySnapshot } from '../shared/types'
 
 const api: MagneticApi = {
   diagBinaries: () => ipcRenderer.invoke(IPC.diagBinaries),
@@ -74,6 +74,11 @@ const api: MagneticApi = {
     const listener = (_event: unknown, snapshot: LibrarySnapshot): void => cb(snapshot)
     ipcRenderer.on(IPC.libraryChanged, listener)
     return () => ipcRenderer.removeListener(IPC.libraryChanged, listener)
+  },
+  onImportActivity: (cb) => {
+    const listener = (_event: unknown, running: ImportActivity[]): void => cb(running)
+    ipcRenderer.on(IPC.importActivity, listener)
+    return () => ipcRenderer.removeListener(IPC.importActivity, listener)
   },
   pathForFile: (file) => webUtils.getPathForFile(file),
   onEditCommand: (cb) => {

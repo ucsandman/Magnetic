@@ -328,6 +328,8 @@ export interface MagneticApi {
   /** Relink a missing asset via the OS file picker (duration must match). */
   relinkAsset(assetId: string): Promise<void>
   onLibraryChanged(cb: (snapshot: import('./types').LibrarySnapshot) => void): () => void
+  /** Imports running right now, from any entry point; an empty list means idle. */
+  onImportActivity(cb: (running: import('./types').ImportActivity[]) => void): () => void
   /** Edit menu Undo/Redo clicks pushed from main. */
   onEditCommand(cb: (command: 'undo' | 'redo') => void): () => void
   /** Tell main whether undo/redo are currently possible (menu enablement). */

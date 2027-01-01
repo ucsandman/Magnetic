@@ -139,6 +139,14 @@ export interface ImportError {
   reason: string
 }
 
+/** One running import: the file being copied and its place in the batch. */
+export interface ImportActivity {
+  file: string
+  /** 1-based. */
+  position: number
+  total: number
+}
+
 export interface ImportResult {
   importedIds: string[]
   errors: ImportError[]
