@@ -44,7 +44,7 @@ jobs:
           $s.Dispose()
       - name: Build the variant
         run: |
-          git clone -q --depth 1 --branch v1.8.6 https://github.com/ggml-org/whisper.cpp C:\w
+          git -c core.autocrlf=false clone -q --depth 1 --branch v1.8.6 https://github.com/ggml-org/whisper.cpp C:\w
           $f = 'C:\w\ggml\src\ggml-cpu\ggml-cpu.c'
           $src = [IO.File]::ReadAllText($f)
           $old = "static inline void ggml_thread_cpu_relax(void) {`n    _mm_pause();`n}"
