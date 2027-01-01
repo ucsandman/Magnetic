@@ -1,6 +1,6 @@
 {
   "name": "magnetic",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Magnetic — a free, open-source Final Cut Pro-style non-linear video editor for Windows",
   "main": "./out/main/index.js",
   "author": "Practical Systems",
