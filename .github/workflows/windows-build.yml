@@ -38,37 +38,39 @@ jobs:
           $s.SetOutputToWaveFile('C:\t\speech.wav', $f)
           1..6 | ForEach-Object { $s.Speak('The quick brown fox jumps over the lazy dog. Magnetic turns spoken words into an editable timeline.') }
           $s.Dispose()
-      - name: Build whisper.cpp with MinGW
+      - name: Build whisper.cpp with MinGW, with and without OpenMP
         run: |
           git clone -q --depth 1 --branch v1.8.6 https://github.com/ggml-org/whisper.cpp C:\w
-          git -C C:\w log -1 --format='%H %s'
-          Get-Command gcc, g++, cmake, ninja | Format-Table Source
-          gcc --version
-          $flags = '-static -static-libgcc -static-libstdc++'
-          cmake -S C:\w -B C:\w\build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DWHISPER_BUILD_TESTS=OFF "-DCMAKE_EXE_LINKER_FLAGS=$flags"
-          if ($LASTEXITCODE) { throw 'configure failed' }
-          cmake --build C:\w\build --target whisper-cli
-          if ($LASTEXITCODE) { throw 'build failed' }
-          Copy-Item C:\w\build\bin\whisper-cli.exe C:\t\own
-          (Get-Item C:\t\own\whisper-cli.exe).Length
-          objdump -p C:\t\own\whisper-cli.exe | Select-String 'DLL Name'
+          foreach ($omp in 'OFF','ON') {
+            cmake -S C:\w -B C:\w\b$omp -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF "-DGGML_OPENMP=$omp" -DWHISPER_BUILD_TESTS=OFF "-DCMAKE_EXE_LINKER_FLAGS=-static" | Select-String 'OpenMP|backend variant'
+            cmake --build C:\w\b$omp --target whisper-cli 2>&1 | Select-Object -Last 1
+            New-Item -ItemType Directory C:\t\omp$omp | Out-Null
+            Copy-Item C:\w\b$omp\bin\whisper-cli.exe C:\t\omp$omp
+            "omp$omp"; objdump -p C:\t\omp$omp\whisper-cli.exe | Select-String 'DLL Name' | Where-Object { $_ -notmatch 'api-ms' }
+          }
+      - name: Thread counts
+        run: |
+          foreach ($t in 2,4,6,8) { foreach ($v in 'published','ompOFF','ompON') {
+            $w = [Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process "C:\t\$v\whisper-cli.exe" -ArgumentList "-m C:\t\model.bin -f C:\t\speech.wav -ml 1 -sow -oj -ojf -of C:\t\$v-$t -np -t $t" -PassThru -NoNewWindow -RedirectStandardOutput C:\t\o.txt -RedirectStandardError C:\t\e.txt
+            $done = $p.WaitForExit(25000); if (-not $done) { $p.Kill() }
+            "THREADS $t $v $([math]::Round($w.Elapsed.TotalSeconds,1)) s finished=$done exit=$($p.ExitCode) CPUs=$env:NUMBER_OF_PROCESSORS"
+            Start-Sleep -Milliseconds 500
+          } }
+          foreach ($v in 'ompOFF','ompON') { "$v same as published: $((Get-FileHash C:\t\$v-4.json).Hash -eq (Get-FileHash C:\t\published-4.json).Hash)" }
+          exit 0
       - name: Folder names and thread counts
         run: |
           "ANSI code page: $((Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\Nls\CodePage).ACP)  CPUs: $env:NUMBER_OF_PROCESSORS"
           foreach ($name in 'plain', "Jos$([char]0xE9)", "$([char]0x65E5)$([char]0x672C)") {
             $dir = "C:\t\$name"; New-Item -ItemType Directory $dir -Force | Out-Null
             Copy-Item C:\t\model.bin, C:\t\speech.wav $dir
-            foreach ($v in 'published','own') {
+            foreach ($v in 'published','ompOFF','ompON') {
               Remove-Item "$dir\out.json" -ErrorAction SilentlyContinue
               & "C:\t\$v\whisper-cli.exe" -m "$dir\model.bin" -f "$dir\speech.wav" -ml 1 -sow -oj -ojf -of "$dir\out" -np -t 4 2>&1 | Out-Null
               "FOLDER $($name.Length) chars, first code $([int]$name[-1]) $v exit=$LASTEXITCODE transcript=$(Test-Path -LiteralPath "$dir\out.json")"
             }
           }
-          foreach ($t in 2,4,8) { foreach ($v in 'published','own') { foreach ($n in 1..2) {
-            $w = [Diagnostics.Stopwatch]::StartNew()
-            & "C:\t\$v\whisper-cli.exe" -m C:\t\model.bin -f C:\t\speech.wav -ml 1 -sow -oj -ojf -of C:\t\out -np -t $t 2>&1 | Out-Null
-            "THREADS $t $v $([math]::Round($w.Elapsed.TotalSeconds,1)) s"
-          } } }
           exit 0
       - name: Compiler licences
         run: |
