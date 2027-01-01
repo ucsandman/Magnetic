@@ -68,6 +68,8 @@ jobs:
             if (Test-Path C:\t\out.json) { Move-Item C:\t\out.json "C:\t\$v.json" -Force }
           }
           '@ | Set-Content C:\t\try.ps1
+          Start-Service docker
+          (Get-Service docker).WaitForStatus('Running', '00:00:30')
           docker version --format '{{.Server.Os}} {{.Server.Version}}'
           docker run --rm -v C:\t:C:\t mcr.microsoft.com/windows/servercore:ltsc2025 powershell -NoProfile -ExecutionPolicy Bypass -File C:\t\try.ps1
       - name: Compare the transcripts
