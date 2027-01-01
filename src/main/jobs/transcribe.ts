@@ -43,7 +43,9 @@ export async function transcribeFile(
       { windowsHide: true }
     )
     const outBase = join(tempDir, 'transcript')
-    const threads = Math.max(2, cpus().length - 2)
+    // Capped at 8: whisper.cpp gets slower past that on many-core CPUs (measured
+    // 58 s at 22 threads vs 5 s at 8 for a 34 s clip on a 24-thread machine).
+    const threads = Math.min(8, Math.max(2, cpus().length - 2))
     await execFileAsync(
       binaries.whisper,
       [
